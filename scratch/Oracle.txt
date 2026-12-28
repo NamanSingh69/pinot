@@ -1,0 +1,32 @@
+package org.apache.pinot.common.function;
+import org.joda.time.*;
+import org.joda.time.chrono.*;
+import java.util.*;
+public class OracleTest {
+  @org.testng.annotations.Test public void t(){ main(null); }
+  static long rf(DateTimeZone zone, DateTimeFieldType type, int size, long millis) {
+    MutableDateTime d = new MutableDateTime(millis, zone); org.apache.pinot.common.function.DateTimeUtils.roundFloor(d, type, size); return d.getMillis();
+  }
+  // latest instant <= t showing the bucket's local start, or the latest gap that skips it
+  static long oracle(DateTimeZone z, DateTimeField f, int size, long t, long[] tr) {
+    long l=t+z.getOffset(t); int v=f.get(l); long ls=f.roundFloor(f.set(l,v-(v-f.getMinimumValue())%size));
+    int i=Arrays.binarySearch(tr,t); if(i<0)i=-i-2;
+    // own offset first is latest since segments are walked backwards
+    for(int k=i;k>=-1;k--){ long a=k>=0?tr[k]:Long.MIN_VALUE/2; long b=k+1<tr.length?tr[k+1]:Long.MAX_VALUE/2; int o=z.getOffset(k>=0?a:b-1);
+      long s=ls-o; if(s>=a&&s<b&&s<=t) return s;
+      if(k>=0){ int p=z.getOffset(a-1); if(a+p<ls&&ls<a+o || a+p==ls&&o>p) return a; } }
+    throw new IllegalStateException(); }
+  public static void main(String[] x){
+    Object[][] cs={{DateTimeFieldType.secondOfMinute(),1},{DateTimeFieldType.secondOfMinute(),7},{DateTimeFieldType.minuteOfHour(),1},{DateTimeFieldType.minuteOfHour(),7},{DateTimeFieldType.minuteOfHour(),20},{DateTimeFieldType.minuteOfHour(),30},{DateTimeFieldType.hourOfDay(),1},{DateTimeFieldType.hourOfDay(),2},{DateTimeFieldType.hourOfDay(),5},{DateTimeFieldType.hourOfDay(),12},{DateTimeFieldType.hourOfDay(),24},{DateTimeFieldType.dayOfMonth(),1},{DateTimeFieldType.dayOfMonth(),2},{DateTimeFieldType.dayOfMonth(),3},{DateTimeFieldType.dayOfMonth(),7},{DateTimeFieldType.dayOfMonth(),10},{DateTimeFieldType.dayOfMonth(),15},{DateTimeFieldType.dayOfMonth(),31}};
+    long end=new DateTime("2030-01-01T00:00:00Z").getMillis(); long n=0; int bad=0; Map<String,long[]> m=new TreeMap<>(); Map<String,String> e=new TreeMap<>();
+    Random r=new Random(1);
+    for(String id:DateTimeZone.getAvailableIDs()){ DateTimeZone z=DateTimeZone.forID(id); if(!z.getID().equals(id))continue; Chronology c=ISOChronology.getInstance(z);
+      List<Long> tl=new ArrayList<>(); long t0=new DateTime("1800-01-01T00:00:00Z").getMillis(); while(true){long nx=z.nextTransition(t0); if(nx==t0||nx>end)break; tl.add(nx); t0=nx;}
+      long[] tr=tl.stream().mapToLong(q->q).toArray();
+      for(long T:tr) for(Object[] cc:cs){ DateTimeField f=((DateTimeFieldType)cc[0]).getField(ISOChronology.getInstanceUTC()); int size=(Integer)cc[1];
+        for(int j=0;j<60;j++){ long span=j<10?60000:j<20?7200000:j<30?172800000L:2678400000L; long t=T+(long)((r.nextDouble()*2-1)*span); if(j==0)t=T; if(j==1)t=T-1; n++;
+          long o=oracle(z,f,size,t,tr), a=rf(z,(DateTimeFieldType)cc[0],size,t);
+          if(a!=o){bad++; String k=id+" "+cc[0]+" "+size+" "+(t>0?"post":"pre")+"1970"; m.computeIfAbsent(k,q->new long[1])[0]++; e.putIfAbsent(k,new DateTime(t,c)+" new="+new DateTime(a,c)+" oracle="+new DateTime(o,c)); }
+          } } }
+    System.out.println("ORACLE cases "+n+" commit!=oracle "+bad); for(String k:m.keySet())System.out.println(k+" n="+m.get(k)[0]+" "+e.get(k));   org.testng.Assert.assertEquals(bad,0); }
+}

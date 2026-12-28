@@ -1,0 +1,30 @@
+name: scratch
+on: { push: { branches: [ci-scratch-2] } }
+permissions: { contents: read }
+jobs:
+  t:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy: { fail-fast: false, matrix: { job: [red, green, compare, style, common, core1, core2, spi_users] } }
+    steps:
+      - uses: actions/checkout@v5
+        with: { fetch-depth: 5 }
+      - uses: actions/setup-java@v5
+        with: { java-version: 25, distribution: temurin, cache: maven }
+      - name: run
+        env: { MAVEN_OPTS: "-Xmx3G -Dhttp.keepAlive=false" }
+        run: |
+          T='DateTimeUtilsTest,DateTimeConverterTest,DateTimeFunctionsTest,DateTimeConversionTransformFunctionTest,TimePredicateFilterOptimizerTest,DateTimeConverterHopWindowTest'
+          M="./mvnw -B -ntp -Ppinot-fastdev -Dsurefire.failIfNoSpecifiedTests=false"
+          case ${{ matrix.job }} in
+            red) mv scratch/OldRounding.txt /tmp/; rm -f pinot-common/src/test/java/org/apache/pinot/common/function/DateTimeUtilsTest.java
+              B=$(git log --format=%H --author=namsingh419 | tail -1); for f in $(git diff --name-only $B~1 $B | grep src/main); do git show $B~1:$f > $f; done; git status --short
+              $M test -pl pinot-core -am -Dtest="$T" -Dmaven.test.failure.ignore=true ;;
+            green) $M test -pl pinot-core -am -Dtest="$T" ;;
+            compare) cp scratch/Oracle.txt pinot-common/src/test/java/org/apache/pinot/common/function/OracleTest.java; cp scratch/OldRounding.txt pinot-common/src/test/java/org/apache/pinot/common/function/OldRoundingTest.java; $M test -pl pinot-common -am -Dtest=OldRoundingTest,OracleTest ;;
+            common) ./mvnw -B -ntp -Ppinot-fastdev test -pl pinot-common -am -Dsurefire.failIfNoSpecifiedTests=false -Dtest='org.apache.pinot.common.**' ;;
+            core1) $M test -pl pinot-core -am -Dtest='org.apache.pinot.core.operator.**,org.apache.pinot.core.data.**,org.apache.pinot.core.query.**,org.apache.pinot.core.common.**' ;;
+            core2) $M test -pl pinot-core -am -Dtest='org.apache.pinot.queries.**,org.apache.pinot.core.segment.**' ;;
+            spi_users) $M test -pl pinot-query-runtime -am -Dtest='org.apache.pinot.query.**' ;;
+            style) ./mvnw -B -ntp spotless:check checkstyle:check license:check -pl pinot-common,pinot-core ;;
+          esac
