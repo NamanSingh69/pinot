@@ -1,0 +1,23 @@
+name: scratch
+on: create
+permissions: { contents: read }
+jobs:
+  t:
+    if: startsWith(github.ref_name, 'scratch-')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy: { fail-fast: false, matrix: { job: [red] } }
+    steps:
+      - uses: actions/checkout@v5
+        with: { fetch-depth: 5 }
+      - uses: actions/setup-java@v5
+        with: { distribution: temurin, java-version: 25 }
+      - name: tests
+        env: { MAVEN_OPTS: "-Xmx3G" }
+        run: |
+          git log --oneline -5; git log -1 --format=%H HEAD~1
+          if [ "${{ matrix.job }}" = red ]; then
+            for f in $(git diff --name-only HEAD~3 HEAD~2 | grep src/main); do git show HEAD~3:$f > $f; done; git status --short; rm pinot-common/src/test/java/org/apache/pinot/common/function/DateTimeUtilsTest.java; ./mvnw -B -ntp -Ppinot-fastdev -Dsurefire.failIfNoSpecifiedTests=false test -pl pinot-core -am -Dtest=DateTimeConverterTest,DateTimeUtilsTest,DateTimeFunctionsTest -Dmaven.test.failure.ignore=true
+          else
+            ./mvnw -B -ntp -Ppinot-fastdev -Dsurefire.failIfNoSpecifiedTests=false test -pl pinot-core -am -Dtest=DateTimeConverterTest,DateTimeUtilsTest,DateTimeFunctionsTest && ./mvnw -B -ntp spotless:check checkstyle:check -pl pinot-common,pinot-core
+          fi
